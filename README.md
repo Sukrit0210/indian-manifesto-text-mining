@@ -1,6 +1,6 @@
 # Text Mining Indian Election Manifestos
 
-This is a beginner-friendly college project on text mining. The project uses 2024 Indian election manifestos from BJP, Congress, CPI(M), and TMC.
+This is a beginner-friendly project on text mining. The project uses 2024 Indian election manifestos from BJP, Congress, CPI(M), and TMC.
 
 The project has two main parts:
 
