@@ -176,7 +176,7 @@ NMF produced more diverse and easier-to-read topics than LDA in this project.
 
 ## Limitations
 
-This is a simple student project, so the methods are intentionally basic.
+This is a simple project, so the methods are intentionally basic.
 
 - The sentiment analysis uses a small hand-made word list.
 - The policy labels are weak keyword labels, not expert labels.
