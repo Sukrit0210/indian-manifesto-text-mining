@@ -1,0 +1,3 @@
+method,unique_words,matched_unique_words,vocabulary_coverage,passages,matched_passages,passage_coverage
+Original,6206,39,0.006284241057041572,832,446,0.5360576923076923
+LSD2015,6206,1198,0.19303899452143086,832,818,0.9831730769230769

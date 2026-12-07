@@ -1,3 +1,3 @@
-method,topic_diversity
-LDA,0.6625
-NMF,0.925
+method,topic_diversity,number_of_topics,seed,in_sample_npmi,preprocessing,party_ami,unassigned
+LDA,0.6625,8,42,0.08175147423641006,original,0.03715096427893643,0
+NMF,0.925,8,42,0.21275104301945308,original,0.11672263544808548,0

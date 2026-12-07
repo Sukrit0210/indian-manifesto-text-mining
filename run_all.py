@@ -13,6 +13,9 @@ REQUIRED_MODULES = [
     "pypdf",
     "sklearn",
     "matplotlib",
+    "numpy",
+    "scipy",
+    "threadpoolctl",
 ]
 
 
@@ -37,12 +40,13 @@ SCRIPTS = [
     "src/03_topic_modeling.py",
     "src/04_make_plots.py",
     "src/05_evaluate_topics.py",
+    "src/06_experiment_plots.py",
 ]
 
 
 for script in SCRIPTS:
-    print(f"\nRunning {script}")
+    print(f"\nRunning {script}", flush=True)
     subprocess.run([sys.executable, str(PROJECT_ROOT / script)], check=True, cwd=PROJECT_ROOT)
 
-print("\nProject completed. Check the data/processed and outputs folders.")
+print("\nRun completed. Check the data/processed and outputs folders.")
 

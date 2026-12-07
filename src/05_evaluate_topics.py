@@ -1,189 +1,127 @@
-from itertools import combinations
+"""Compare three topic models on paired training and held-out paragraph samples."""
+
+from itertools import combinations, product
+from math import ceil
 from pathlib import Path
-import math
-import re
 
 import pandas as pd
-from sklearn.decomposition import LatentDirichletAllocation, NMF
-from sklearn.feature_extraction.text import CountVectorizer, TfidfVectorizer
+from sklearn.model_selection import train_test_split
+from threadpoolctl import threadpool_limits
+
+from topic_models import (
+    PREPROCESSING, coherence, document_map, dominant_topics, fit_topics, make_features,
+    matched_stability, party_association, topic_diversity, topic_redundancy, topic_texts,
+)
 
 
-PROJECT_ROOT = Path(__file__).resolve().parents[1]
-
-NUMBER_OF_TOPICS = 10
-TOP_WORDS = 10
-RANDOM_SEEDS = [1, 7, 21, 42, 99]
-
-
-def tokenize(text):
-    return re.findall(r"\b[a-z][a-z]+\b", str(text).lower())
+ROOT = Path(__file__).resolve().parents[1]
+DATA = ROOT / "data/processed"
+OUT = ROOT / "outputs/experiments"
+TOPIC_COUNTS = [5, 8, 10, 15]
+SEEDS = [1, 7, 21, 42, 99]
+GROUPS = ["dataset", "model", "number_of_topics", "preprocessing"]
 
 
-def get_topic_words(model, feature_names):
-    topic_words = []
-
-    for topic in model.components_:
-        top_word_ids = topic.argsort()[::-1][:TOP_WORDS]
-        words = [feature_names[i] for i in top_word_ids]
-        topic_words.append(words)
-
-    return topic_words
-
-
-def topic_diversity(topic_words):
-    all_words = []
-
-    for words in topic_words:
-        all_words.extend(words)
-
-    return len(set(all_words)) / len(all_words)
-
-
-def build_word_document_map(texts):
-    word_document_map = {}
-
-    for document_id, text in enumerate(texts):
-        words = set(tokenize(text))
-
-        for word in words:
-            if word not in word_document_map:
-                word_document_map[word] = set()
-            word_document_map[word].add(document_id)
-
-    return word_document_map
-
-
-def npmi_for_word_pair(word_a, word_b, word_document_map, number_of_documents):
-    docs_a = word_document_map.get(word_a, set())
-    docs_b = word_document_map.get(word_b, set())
-    docs_ab = docs_a.intersection(docs_b)
-
-    if len(docs_ab) == 0:
-        return 0
-
-    probability_a = len(docs_a) / number_of_documents
-    probability_b = len(docs_b) / number_of_documents
-    probability_ab = len(docs_ab) / number_of_documents
-
-    if probability_ab == 1:
-        return 1
-
-    pmi = math.log(probability_ab / (probability_a * probability_b))
-    npmi = pmi / (-math.log(probability_ab))
-
-    return npmi
-
-
-def topic_npmi(topic_words, texts):
-    word_document_map = build_word_document_map(texts)
-    number_of_documents = len(texts)
-    topic_scores = []
-
-    for words in topic_words:
-        pair_scores = []
-
-        for word_a, word_b in combinations(words, 2):
-            score = npmi_for_word_pair(word_a, word_b, word_document_map, number_of_documents)
-            pair_scores.append(score)
-
-        topic_scores.append(sum(pair_scores) / len(pair_scores))
-
-    return sum(topic_scores) / len(topic_scores)
-
-
-def jaccard_similarity(words_a, words_b):
-    set_a = set(words_a)
-    set_b = set(words_b)
-
-    return len(set_a.intersection(set_b)) / len(set_a.union(set_b))
-
-
-def model_stability(all_seed_topics):
-    seed_scores = []
-
-    for first_topics, second_topics in combinations(all_seed_topics, 2):
-        best_matches = []
-
-        for first_topic in first_topics:
-            similarities = []
-
-            for second_topic in second_topics:
-                similarities.append(jaccard_similarity(first_topic, second_topic))
-
-            best_matches.append(max(similarities))
-
-        seed_scores.append(sum(best_matches) / len(best_matches))
-
-    return sum(seed_scores) / len(seed_scores)
-
-
-def train_lda(texts, random_seed):
-    vectorizer = CountVectorizer(stop_words="english", min_df=1, max_df=0.90)
-    matrix = vectorizer.fit_transform(texts)
-
-    model = LatentDirichletAllocation(
-        n_components=NUMBER_OF_TOPICS,
-        random_state=random_seed,
-        max_iter=50,
+def split_data():
+    balanced = pd.read_csv(DATA / "manifestos_balanced.csv")
+    full = pd.read_csv(DATA / "manifestos_full.csv")
+    if not full["doc_id"].is_unique or not balanced["doc_id"].is_unique:
+        raise ValueError("Duplicate paragraph IDs. Rebuild the two datasets.")
+    if not balanced["doc_id"].isin(full["doc_id"]).all():
+        raise ValueError("Balanced paragraph IDs must come from the full dataset.")
+    train, test = train_test_split(
+        balanced, test_size=0.20, random_state=42, stratify=balanced["party"]
     )
-    model.fit(matrix)
-
-    return get_topic_words(model, vectorizer.get_feature_names_out())
-
-
-def train_nmf(texts, random_seed):
-    vectorizer = TfidfVectorizer(stop_words="english", min_df=1, max_df=0.90)
-    matrix = vectorizer.fit_transform(texts)
-
-    model = NMF(
-        n_components=NUMBER_OF_TOPICS,
-        random_state=random_seed,
-        init="nndsvda",
-        max_iter=500,
-    )
-    model.fit(matrix)
-
-    return get_topic_words(model, vectorizer.get_feature_names_out())
-
-
-def evaluate_model(method_name, training_function, texts):
-    all_seed_topics = []
-
-    for seed in RANDOM_SEEDS:
-        topic_words = training_function(texts, seed)
-        all_seed_topics.append(topic_words)
-
-    main_topics = all_seed_topics[0]
-
-    return {
-        "method": method_name,
-        "number_of_topics": NUMBER_OF_TOPICS,
-        "topic_diversity": topic_diversity(main_topics),
-        "mean_npmi": topic_npmi(main_topics, texts),
-        "stability": model_stability(all_seed_topics),
-    }
+    # Keep the same held-out IDs in both experiments. Split only the extra rows.
+    extra = full[~full["doc_id"].isin(balanced["doc_id"])]
+    extra_test_size = ceil(len(full) * 0.20) - len(test)
+    if extra_test_size:
+        extra_train, extra_test = train_test_split(
+            extra, test_size=extra_test_size, random_state=42, stratify=extra["party"]
+        )
+    else:
+        extra_train, extra_test = extra, extra.iloc[:0]
+    full_train = pd.concat([train, extra_train])
+    full_test = pd.concat([test, extra_test])
+    split = full[["doc_id", "party", "page"]].copy()
+    split["in_balanced"] = split["doc_id"].isin(balanced["doc_id"])
+    split["partition"] = "train"
+    split.loc[split["doc_id"].isin(full_test["doc_id"]), "partition"] = "held_out"
+    split.to_csv(OUT / "paragraph_split.csv", index=False)
+    return {"balanced": (train, test), "full": (full_train, full_test)}
 
 
 def main():
-    input_path = PROJECT_ROOT / "data" / "processed" / "manifestos_balanced.csv"
-    output_dir = PROJECT_ROOT / "outputs"
-    output_dir.mkdir(exist_ok=True)
+    OUT.mkdir(parents=True, exist_ok=True)
+    datasets = split_data()
+    common_test = datasets["balanced"][1]
+    runs, stability, top_words = [], [], []
+    total = len(PREPROCESSING) * len(datasets) * 3 * len(TOPIC_COUNTS) * len(SEEDS)
 
-    df = pd.read_csv(input_path)
-    texts = df["text"].fillna("").astype(str).tolist()
+    for mode, dataset in product(PREPROCESSING, datasets):
+        train, test = datasets[dataset]
+        train_texts = topic_texts(train["text"], mode)
+        vocabulary, counts, tfidf = make_features(train_texts)
+        train_index = document_map(train_texts)
+        test_index = document_map(topic_texts(test["text"], mode))
+        common_index = document_map(topic_texts(common_test["text"], mode))
+        models = [("LDA", "Count", counts), ("NMF", "Count", counts), ("NMF", "TF-IDF", tfidf)]
+        for method, features, matrix in models:
+            for k in TOPIC_COUNTS:
+                group = {"dataset": dataset, "model": f"{method} + {features}",
+                         "number_of_topics": k, "preprocessing": mode}
+                by_seed = {}
+                for seed in SEEDS:
+                    print(f"[{len(runs)+1}/{total}] {mode}, {dataset}, {method} + {features}, k={k}, seed={seed}", flush=True)
+                    topics, weights = fit_topics(method, matrix, vocabulary, k, seed)
+                    labels = dominant_topics(weights, matrix)
+                    by_seed[seed] = topics
+                    for topic_id, words in enumerate(topics):
+                        top_words.append({
+                            **group, "seed": seed, "topic_id": topic_id, "top_words": ", ".join(words),
+                        })
+                    training = coherence(topics, train_index, len(train))
+                    held_out = coherence(topics, test_index, len(test))
+                    common = coherence(topics, common_index, len(common_test))
+                    runs.append({
+                        **group, "seed": seed, "train_rows": len(train), "test_rows": len(test),
+                        "party_ami": party_association(labels, train["party"]),
+                        "unassigned": (labels < 0).sum(), "vocabulary_size": len(vocabulary),
+                        "topic_diversity": topic_diversity(topics), "redundancy": topic_redundancy(topics),
+                        "train_npmi": training["npmi"], "held_out_npmi": held_out["npmi"],
+                        "npmi_gap": training["npmi"] - held_out["npmi"],
+                        "word_coverage": held_out["word_coverage"], "pair_coverage": held_out["pair_coverage"],
+                        "topics_scored": held_out["topics_scored"],
+                        "common_test_npmi": common["npmi"], "common_pair_coverage": common["pair_coverage"],
+                    })
+                for first, second in combinations(SEEDS, 2):
+                    stability.append({
+                        **group, "seed_a": first, "seed_b": second,
+                        "stability": matched_stability(by_seed[first], by_seed[second]),
+                    })
 
-    results = [
-        evaluate_model("LDA", train_lda, texts),
-        evaluate_model("NMF", train_nmf, texts),
-    ]
+    results = pd.DataFrame(runs)
+    pairs = pd.DataFrame(stability)
+    results.to_csv(OUT / "topic_runs.csv", index=False)
+    pairs.to_csv(OUT / "topic_stability.csv", index=False)
+    pd.DataFrame(top_words).to_csv(OUT / "topic_words.csv", index=False)
 
-    results_df = pd.DataFrame(results)
-    output_path = output_dir / "topic_evaluation.csv"
-    results_df.to_csv(output_path, index=False)
-
-    print(f"Saved topic evaluation: {output_path}")
-    print(results_df.to_string(index=False))
+    metrics = ["party_ami", "unassigned", "vocabulary_size", "topic_diversity", "redundancy",
+               "train_npmi", "held_out_npmi", "npmi_gap",
+               "word_coverage", "pair_coverage", "topics_scored", "common_test_npmi", "common_pair_coverage"]
+    summary = results.groupby(GROUPS)[metrics].agg(["mean", "std", "count"])
+    summary.columns = [f"{metric}_{stat}" for metric, stat in summary.columns]
+    matched = pairs.groupby(GROUPS)["stability"].agg(["mean", "std", "count"]).add_prefix("stability_")
+    summary = summary.join(matched)
+    summary.to_csv(OUT.parent / "topic_evaluation.csv")
+    # Pair the same model, dataset, topic count and seed before taking differences.
+    paired = results.set_index(GROUPS[:-1] + ["seed", "preprocessing"])[metrics]
+    changes = paired.xs("filtered", level="preprocessing") - paired.xs("original", level="preprocessing")
+    changes.add_prefix("delta_").to_csv(OUT / "filtered_minus_original.csv")
+    print(f"Saved {len(results)} runs and {len(summary)} summaries in {OUT.parent}")
 
 
 if __name__ == "__main__":
-    main()
+    # Small matrices are faster without many competing BLAS threads.
+    with threadpool_limits(limits=1):
+        main()
