@@ -54,6 +54,33 @@ def score_counts(positive_count, negative_count):
     return positive_count, negative_count, score, label
 
 
+def write_sentiment_examples(comparison, output_dir):
+    """Sample up to three different manifestos for each pair of labels."""
+    samples = []
+    shuffled = comparison.sample(frac=1, random_state=42)
+    for (pilot, lsd), group in shuffled.groupby(["sentiment_label", "lsd_label"]):
+        if pilot == lsd:
+            relationship = "same label"
+        elif "neutral" in (pilot, lsd):
+            relationship = "neutral and polar"
+        else:
+            relationship = "opposite polarity"
+        selected = group.drop_duplicates(["party", "year"]).head(3).copy()
+        selected.insert(0, "relationship", relationship)
+        selected.insert(1, "passages_with_these_labels", len(group))
+        selected["pilot_positive_terms"] = selected["text"].map(
+            lambda text: ", ".join(word for word in tokenize(text) if word in POSITIVE_WORDS)
+        )
+        selected["pilot_negative_terms"] = selected["text"].map(
+            lambda text: ", ".join(word for word in tokenize(text) if word in NEGATIVE_WORDS)
+        )
+        samples.append(selected)
+    examples = pd.concat(samples, ignore_index=True)
+    path = output_dir / "sentiment_examples.csv"
+    examples.to_csv(path, index=False, encoding="utf-8-sig")
+    print(f"Saved {len(examples)} passage examples to {path}")
+
+
 def compare_dictionaries(df, output_dir):
     dictionary = load_dictionary()
     vocabulary = set()
@@ -78,6 +105,7 @@ def compare_dictionaries(df, output_dir):
     comparison["agreement"] = comparison["sentiment_label"] == comparison["lsd_label"]
     comparison.to_csv(output_dir / "sentiment_comparison.csv", index=False)
     comparison.loc[~comparison["agreement"]].to_csv(output_dir / "sentiment_disagreements.csv", index=False)
+    write_sentiment_examples(comparison, output_dir)
 
     parties = comparison.groupby("party").agg(
         passages=("doc_id", "size"), original_mean=("sentiment_score", "mean"),

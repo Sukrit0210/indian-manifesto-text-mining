@@ -129,6 +129,23 @@ The builder assigns one area using the largest number of distinct keyword matche
 
 The highest mean shifts from welfare under the pilot to employment under LSD2015. Governance has the lowest mean under both. Some policy keywords also appear in the original sentiment list, including *welfare* and *unemployment*. This overlap can influence the apparent differences between categories.
 
+### 4.5 Where the two dictionaries agree and disagree
+
+The local run produced 27 examples from the 832 balanced passages. It selected three examples from different manifestos for each of the nine possible label pairs. The export includes 9 matching labels, 12 cases where one dictionary chose neutral, and 6 cases with opposite labels. This distribution follows the sampling rule. The corpus-wide frequencies are in Section 4.2. [Full passages, PDF pages, scores and match counts](outputs/sentiment_examples.csv)
+
+| What the passage discusses | PDF page and passage ID | Original 43 | LSD2015 |
+| --- | --- | ---: | ---: |
+| Improving access to public services through service centres and post offices | BJP, p. 57 · `bjp_0487` | Positive (+0.50) | Positive (+0.80) |
+| Completing the remaining Eklavya Model Residential Schools | BJP, p. 35 · `bjp_0247` | Neutral (0.00) | Neutral (0.00) |
+| Showcasing Indian culture through Thiruvalluvar Cultural Centres abroad | BJP, p. 39 · `bjp_0298` | Neutral (0.00) | Positive (+0.75) |
+| Reviewing workplace discrimination laws and safeguarding women's rights | TMC, p. 62 · `tmc_0157` | Negative (−0.67) | Neutral (0.00) |
+| Reversing the decline in defence expenditure and providing sufficient funds | Congress, p. 39 · `congress_0205` | Negative (−0.50) | Positive (+0.83) |
+| Extending disability pensions, caregiver allowances and free healthcare | CPI(M), p. 53 · `cpim_0150` | Positive (+0.50) | Negative (−0.40) |
+
+These excerpts illustrate different routes to the same label. In the Eklavya schools passage both dictionaries found zero matches, so both returned neutral. In the TMC passage, Lexicoder reached the same neutral score through two positive and two negative matches, while the original list counted *discrimination* and *inequality* as negative. The passage describes proposed protections as well as the problems they address.
+
+The opposite labels can also be traced to the counts. In the defence passage the pilot found *decline*, while Lexicoder counted five positive and zero negative matches. In the disability pensions passage the pilot matched *free*, while Lexicoder counted one positive and three negative matches. The scores come from the full passages. The examples show how the dictionaries behave when policy proposals and problem language appear together. They do not supply a human reference label.
+
 ## 5. Which themes appear in the manifestos?
 
 The [descriptive analysis](src/03_topic_modeling.py) fits eight topics to all 832 balanced passages with seed 42. Latent Dirichlet Allocation (LDA) uses counts. Non-negative matrix factorization (NMF) uses TF–IDF. Each passage is assigned to the topic with its largest weight. These assignments simplify passages that cover more than one issue.
